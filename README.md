@@ -1,0 +1,14 @@
+# Forge 360
+
+Une extension pour **Forge Neo**. Elle sert à charger une photo 360° (au format équirectangulaire 2:1), à viser une vue à plat avec l'orientation horizontale (yaw), l'orientation verticale (pitch) et le champ de vision (FOV), puis à envoyer la frame capturée dans l'onglet **img2img**. Le mode Qwen Edit de Forge prend ensuite le relais pour y intégrer un personnage ou un objet.
+
+## Installation
+
+Copier ou cloner ce dossier dans `extensions/` de Forge Neo, puis redémarrer l'interface. Un onglet **360° Capture** apparaît.
+
+## Avancement
+
+- [x] Section 1 : squelette de l'extension et onglet
+- [ ] Section 2 : viewer 360° (yaw / pitch / FOV)
+- [ ] Section 3 : capture de la vue à plat
+- [ ] Section 4 : bouton « Envoyer vers img2img »

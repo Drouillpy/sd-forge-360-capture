@@ -5,6 +5,7 @@ Section 2 : viewer (yaw / pitch / FOV) et choix du format de capture.
 Section 3 : validation de la frame en pleine résolution.
 Section 4 : envoi de la frame validée vers img2img.
 Section 5 : viewer 360° WebGL interactif (javascript/forge360.js).
+Section 6 : résolution native automatique et alerte de pixellisation.
 """
 
 import math
@@ -26,6 +27,10 @@ TAB_ID = "forge360"
 # Formats de capture proposés (largeur:hauteur)
 RATIOS = ["1:1", "4:3", "3:2", "16:9", "21:9", "3:4", "2:3", "9:16"]
 DEFAULT_RATIO = "16:9"
+
+# Bornes de la résolution de capture (côté long, px)
+MIN_LONG_SIDE = 512
+MAX_LONG_SIDE = 4096
 
 
 # ---------------------------------------------------------------------------
@@ -96,13 +101,37 @@ def check_equirect(image):
     return f"✅ Image 360° chargée : {width}×{height}."
 
 
-def validate_frame(pano_full, yaw, pitch, fov, ratio, long_side):
+def native_long_side(pano_width, fov):
+    """Côté long (px) pour lequel 1 pixel de capture = 1 pixel de la source au centre de la vue.
+
+    Au-delà, la capture est agrandie et devient pixellisée : il faut alors dézoomer
+    (augmenter le FOV) ou baisser la résolution.
+    """
+    return pano_width * math.tan(math.radians(fov) / 2) / math.pi
+
+
+def validate_frame(pano_full, yaw, pitch, fov, ratio, auto_res, long_side):
     """Calcule la frame en pleine résolution à partir du panorama d'origine."""
     if pano_full is None:
         return None, "⚠️ Chargez d'abord une photo 360°."
-    w, h = frame_size(ratio, int(long_side))
+
+    native = native_long_side(pano_full.shape[1], fov)
+    target = native if auto_res else long_side
+    target = int(min(max(target, MIN_LONG_SIDE), MAX_LONG_SIDE))
+
+    w, h = frame_size(ratio, target)
     frame = equirect_to_perspective(pano_full, yaw, pitch, fov, w, h)
-    info = f"✅ Frame validée : {w}×{h} ({ratio}) · yaw {yaw:g}° · pitch {pitch:g}° · FOV {fov:g}°"
+
+    info = (
+        f"✅ Frame validée : **{w}×{h}** ({ratio}) · yaw {yaw:g}° · pitch {pitch:g}° · FOV {fov:g}°  \n"
+        f"Résolution native de la source pour ce FOV : ≈ {round(native)} px (côté long)."
+    )
+    upscale = max(w, h) / native
+    if upscale > 1.05:
+        info += (
+            f"  \n⚠️ Capture agrandie ×{upscale:.1f} : elle sera pixellisée. "
+            "Dézoomez (molette / FOV plus grand) ou baissez la résolution."
+        )
     return frame, info
 
 
@@ -148,8 +177,14 @@ def on_ui_tabs():
                 fov = gr.Slider(10, 140, value=90, step=1,
                                 label="FOV — champ de vision, côté long (°) · molette dans le viewer",
                                 elem_id=f"{TAB_ID}_fov")
-                long_side = gr.Slider(512, 2048, value=1024, step=64,
-                                      label="Résolution de la capture, côté long (px)",
+                auto_res = gr.Checkbox(
+                    value=True,
+                    label="Résolution native de la source (recommandé, sans pixellisation)",
+                    elem_id=f"{TAB_ID}_auto_res",
+                )
+                long_side = gr.Slider(MIN_LONG_SIDE, MAX_LONG_SIDE, value=1024, step=64,
+                                      label="Résolution manuelle de la capture, côté long (px)",
+                                      interactive=False,
                                       elem_id=f"{TAB_ID}_long_side")
                 reset = gr.Button("Recentrer la vue", elem_id=f"{TAB_ID}_reset")
 
@@ -169,9 +204,15 @@ def on_ui_tabs():
         # Le viewer JS relit les sliders et suit le changement
         reset.click(fn=lambda: (0, 0, 90), outputs=[yaw, pitch, fov])
 
+        auto_res.change(
+            fn=lambda auto: gr.update(interactive=not auto),
+            inputs=[auto_res],
+            outputs=[long_side],
+        )
+
         validate.click(
             fn=validate_frame,
-            inputs=[pano_full, yaw, pitch, fov, ratio, long_side],
+            inputs=[pano_full, yaw, pitch, fov, ratio, auto_res, long_side],
             outputs=[frame, frame_info],
         )
 

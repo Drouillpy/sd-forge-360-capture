@@ -99,6 +99,16 @@ def render_preview(pano_small, yaw, pitch, fov, ratio):
     return equirect_to_perspective(pano_small, yaw, pitch, fov, w, h)
 
 
+def validate_frame(pano_full, yaw, pitch, fov, ratio, long_side):
+    """Calcule la frame en pleine résolution à partir du panorama d'origine."""
+    if pano_full is None:
+        return None, "⚠️ Chargez d'abord une photo 360°."
+    w, h = frame_size(ratio, int(long_side))
+    frame = equirect_to_perspective(pano_full, yaw, pitch, fov, w, h)
+    info = f"✅ Frame validée : {w}×{h} ({ratio}) · yaw {yaw:g}° · pitch {pitch:g}° · FOV {fov:g}°"
+    return frame, info
+
+
 def on_pano_change(image, yaw, pitch, fov, ratio):
     """Chargement du panorama : stocke la version pleine et la version réduite, affiche l'aperçu."""
     status = check_equirect(image)
@@ -143,6 +153,9 @@ def on_ui_tabs():
                                   elem_id=f"{TAB_ID}_pitch")
                 fov = gr.Slider(20, 120, value=90, step=1, label="FOV — champ de vision, côté long (°)",
                                 elem_id=f"{TAB_ID}_fov")
+                long_side = gr.Slider(512, 2048, value=1024, step=64,
+                                      label="Résolution de la capture, côté long (px)",
+                                      elem_id=f"{TAB_ID}_long_side")
                 reset = gr.Button("Recentrer la vue", elem_id=f"{TAB_ID}_reset")
 
             with gr.Column(scale=1):
@@ -152,6 +165,15 @@ def on_ui_tabs():
                     interactive=False,
                     elem_id=f"{TAB_ID}_preview",
                 )
+                validate = gr.Button("Valider la frame", variant="primary",
+                                     elem_id=f"{TAB_ID}_validate")
+                frame = gr.Image(
+                    label="Frame validée",
+                    type="pil",
+                    interactive=False,
+                    elem_id=f"{TAB_ID}_frame",
+                )
+                frame_info = gr.Markdown("", elem_id=f"{TAB_ID}_frame_info")
 
         view_inputs = [pano_small, yaw, pitch, fov, ratio]
 
@@ -168,6 +190,12 @@ def on_ui_tabs():
             fn=lambda: (0, 0, 90),
             outputs=[yaw, pitch, fov],
         ).then(fn=render_preview, inputs=view_inputs, outputs=[preview])
+
+        validate.click(
+            fn=validate_frame,
+            inputs=[pano_full, yaw, pitch, fov, ratio, long_side],
+            outputs=[frame, frame_info],
+        )
 
     return [(tab, TAB_TITLE, TAB_ID)]
 

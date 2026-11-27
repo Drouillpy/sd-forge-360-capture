@@ -4,7 +4,7 @@ Section 1 : squelette, chargement de l'image 360°.
 Section 2 : viewer (yaw / pitch / FOV) et choix du format de capture.
 Section 3 : validation de la frame en pleine résolution.
 Section 4 : envoi de la frame validée vers img2img.
-Section 5 : viewer 360° WebGL interactif (javascript/forge360.js).
+Section 5 : viewer 360° WebGL interactif (javascript/forge360_v2.js).
 Section 6 : résolution native automatique et alerte de pixellisation.
 """
 
@@ -21,8 +21,8 @@ try:  # Forge Neo / A1111 >= 1.8
 except ImportError:  # anciennes versions
     from modules import generation_parameters_copypaste as paste_utils
 
-TAB_TITLE = "360° Capture"
-TAB_ID = "forge360"
+TAB_TITLE = "360° Capture v2"
+TAB_ID = "forge360v2"
 
 # Formats de capture proposés (largeur:hauteur)
 RATIOS = ["1:1", "4:3", "3:2", "16:9", "21:9", "3:4", "2:3", "9:16"]
@@ -152,7 +152,7 @@ def on_ui_tabs():
 
         with gr.Row():
             with gr.Column(scale=2):
-                # Viewer 360° WebGL (javascript/forge360.js) : vue redressée en direct
+                # Viewer 360° WebGL (javascript/forge360_v2.js) : vue redressée en direct
                 gr.HTML(VIEWER_HTML, elem_id=f"{TAB_ID}_viewer_wrap")
                 validate = gr.Button("Valider la frame", variant="primary",
                                      elem_id=f"{TAB_ID}_validate")

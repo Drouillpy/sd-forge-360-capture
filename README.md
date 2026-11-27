@@ -14,3 +14,4 @@ Copier ou cloner ce dossier dans `extensions/` de Forge Neo, puis redémarrer l'
 - [x] Section 4 : bouton « Send to img2img »
 - [x] Section 5 : viewer 360° WebGL (vue redressée, glisser / molette / double-clic)
 - [x] Section 6 : résolution native automatique et alerte de pixellisation
+- [x] Section 7 (v2) : photos fisheye / grand-angle et curseur « Correction fisheye »

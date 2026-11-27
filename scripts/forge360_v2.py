@@ -1,4 +1,4 @@
-"""Forge 360 — onglet de capture de vues à plat depuis une photo 360° équirectangulaire.
+"""Forge 360 v2 — onglet de capture de vues à plat depuis une photo 360° ou fisheye.
 
 Section 1 : squelette, chargement de l'image 360°.
 Section 2 : viewer (yaw / pitch / FOV) et choix du format de capture.
@@ -6,6 +6,7 @@ Section 3 : validation de la frame en pleine résolution.
 Section 4 : envoi de la frame validée vers img2img.
 Section 5 : viewer 360° WebGL interactif (javascript/forge360_v2.js).
 Section 6 : résolution native automatique et alerte de pixellisation.
+Section 7 (v2) : photos fisheye / grand-angle (non 2:1) et curseur de correction fisheye.
 """
 
 import math
@@ -28,13 +29,21 @@ TAB_ID = "forge360v2"
 RATIOS = ["1:1", "4:3", "3:2", "16:9", "21:9", "3:4", "2:3", "9:16"]
 DEFAULT_RATIO = "16:9"
 
+# Type de photo source (le JS teste le préfixe « 360 »)
+MODE_EQUIRECT = "360° équirectangulaire (2:1)"
+MODE_FISHEYE = "Fisheye / grand-angle"
+MODES = [MODE_EQUIRECT, MODE_FISHEYE]
+
+# Correction fisheye : angle de l'objectif source, mesuré sur la diagonale de la photo
+LENS_MIN, LENS_MAX, LENS_DEFAULT = 40, 240, 180
+
 # Bornes de la résolution de capture (côté long, px)
 MIN_LONG_SIDE = 512
 MAX_LONG_SIDE = 4096
 
 
 # ---------------------------------------------------------------------------
-# Projection équirectangulaire -> perspective
+# Projections (même convention que le shader de javascript/forge360_v2.js)
 # ---------------------------------------------------------------------------
 
 def frame_size(ratio, long_side):
@@ -47,14 +56,13 @@ def frame_size(ratio, long_side):
     return max(8, int(round(w / 8)) * 8), max(8, int(round(h / 8)) * 8)
 
 
-def equirect_to_perspective(pano, yaw, pitch, fov, width, height):
-    """Projette une vue à plat depuis un panorama équirectangulaire (tableau numpy HxWxC).
+def view_rays(yaw, pitch, fov, width, height):
+    """Directions (x, y, z) des rayons de la vue à plat, après rotation yaw / pitch.
 
     yaw   : rotation horizontale en degrés (0 = centre de l'image, positif = vers la droite)
     pitch : rotation verticale en degrés (positif = vers le haut)
     fov   : champ de vision en degrés, mesuré sur le côté le plus long de la capture
     """
-    pano_h, pano_w = pano.shape[:2]
     focal = (max(width, height) / 2) / math.tan(math.radians(fov) / 2)
 
     xs = np.arange(width, dtype=np.float32) - width / 2 + 0.5
@@ -62,68 +70,111 @@ def equirect_to_perspective(pano, yaw, pitch, fov, width, height):
     x, y = np.meshgrid(xs, -ys)
     z = np.full_like(x, focal)
 
-    # Pitch : rotation autour de l'axe X
     p = math.radians(pitch)
     y_p = y * math.cos(p) + z * math.sin(p)
     z_p = -y * math.sin(p) + z * math.cos(p)
 
-    # Yaw : rotation autour de l'axe Y
     t = math.radians(yaw)
     x_r = x * math.cos(t) + z_p * math.sin(t)
     z_r = -x * math.sin(t) + z_p * math.cos(t)
 
     norm = np.sqrt(x_r ** 2 + y_p ** 2 + z_r ** 2)
-    lon = np.arctan2(x_r, z_r)
-    lat = np.arcsin(np.clip(y_p / norm, -1.0, 1.0))
+    return x_r / norm, y_p / norm, z_r / norm
 
-    map_x = ((lon / (2 * math.pi) + 0.5) * pano_w - 0.5).astype(np.float32)
-    map_y = np.clip((0.5 - lat / math.pi) * pano_h - 0.5, 0, pano_h - 1).astype(np.float32)
+
+def source_focal(mode, src_w, src_h, lens):
+    """Focale de la source en px/radian au centre de l'image."""
+    if mode == MODE_EQUIRECT:
+        return src_w / (2 * math.pi)
+    return (math.hypot(src_w, src_h) / 2) / (math.radians(lens) / 2)
+
+
+def project_view(src, mode, lens, yaw, pitch, fov, width, height):
+    """Calcule la vue à plat (rectilinéaire) depuis la photo source."""
+    src_h, src_w = src.shape[:2]
+    dx, dy, dz = view_rays(yaw, pitch, fov, width, height)
+
+    if mode == MODE_EQUIRECT:
+        lon = np.arctan2(dx, dz)
+        lat = np.arcsin(np.clip(dy, -1.0, 1.0))
+        map_x = (lon / (2 * math.pi) + 0.5) * src_w - 0.5
+        map_y = np.clip((0.5 - lat / math.pi) * src_h - 0.5, 0, src_h - 1)
+        border = cv2.BORDER_WRAP
+    else:
+        # Fisheye équidistant : rayon dans la source = focale × angle à l'axe
+        theta = np.arccos(np.clip(dz, -1.0, 1.0))
+        phi = np.arctan2(dy, dx)
+        r = source_focal(mode, src_w, src_h, lens) * theta
+        map_x = src_w / 2 + r * np.cos(phi) - 0.5
+        map_y = src_h / 2 - r * np.sin(phi) - 0.5
+        outside = theta > math.radians(lens) / 2
+        map_x[outside] = -10
+        map_y[outside] = -10
+        border = cv2.BORDER_CONSTANT
 
     return cv2.remap(
-        pano, map_x, map_y,
+        src, map_x.astype(np.float32), map_y.astype(np.float32),
         interpolation=cv2.INTER_LINEAR,
-        borderMode=cv2.BORDER_WRAP,
+        borderMode=border,
+        borderValue=0,
     )
+
+
+def native_long_side(mode, src_w, src_h, lens, fov):
+    """Côté long (px) pour lequel 1 pixel de capture = 1 pixel de la source au centre de la vue.
+
+    Au-delà, la capture est agrandie et devient pixellisée : il faut alors dézoomer
+    (augmenter le FOV) ou baisser la résolution.
+    """
+    return 2 * source_focal(mode, src_w, src_h, lens) * math.tan(math.radians(fov) / 2)
 
 
 # ---------------------------------------------------------------------------
 # Callbacks de l'interface
 # ---------------------------------------------------------------------------
 
-def check_equirect(image):
-    """Message d'état : vérifie que l'image chargée a bien un ratio 2:1."""
-    if image is None:
-        return "Chargez une photo 360° au format équirectangulaire (ratio 2:1)."
+def is_equirect(image):
     width, height = image.size
-    ratio = width / height
-    if abs(ratio - 2.0) > 0.02:
-        return f"⚠️ Ratio {width}×{height} ({ratio:.2f}:1) : une image équirectangulaire doit être en 2:1."
-    return f"✅ Image 360° chargée : {width}×{height}."
+    return abs(width / height - 2.0) <= 0.02
 
 
-def native_long_side(pano_width, fov):
-    """Côté long (px) pour lequel 1 pixel de capture = 1 pixel de la source au centre de la vue.
+def status_message(image):
+    if image is None:
+        return "Chargez une photo 360° (équirectangulaire 2:1) ou une photo fisheye / grand-angle."
+    width, height = image.size
+    if is_equirect(image):
+        return f"✅ Photo 360° chargée : {width}×{height}."
+    return (
+        f"✅ Photo {width}×{height} ({width / height:.2f}:1) : mode **fisheye** activé. "
+        "Réglez le curseur « Correction fisheye » jusqu'à ce que les lignes droites le redeviennent."
+    )
 
-    Au-delà, la capture est agrandie et devient pixellisée : il faut alors dézoomer
-    (augmenter le FOV) ou baisser la résolution.
-    """
-    return pano_width * math.tan(math.radians(fov) / 2) / math.pi
+
+def on_pano_change(image):
+    """Chargement : garde la photo pleine résolution et choisit le mode selon le ratio."""
+    status = status_message(image)
+    if image is None:
+        return status, None, gr.update()
+    mode = MODE_EQUIRECT if is_equirect(image) else MODE_FISHEYE
+    return status, np.asarray(image.convert("RGB")), gr.update(value=mode)
 
 
-def validate_frame(pano_full, yaw, pitch, fov, ratio, auto_res, long_side):
-    """Calcule la frame en pleine résolution à partir du panorama d'origine."""
-    if pano_full is None:
-        return None, "⚠️ Chargez d'abord une photo 360°."
+def validate_frame(src, mode, lens, yaw, pitch, fov, ratio, auto_res, long_side):
+    """Calcule la frame en pleine résolution à partir de la photo d'origine."""
+    if src is None:
+        return None, "⚠️ Chargez d'abord une photo."
 
-    native = native_long_side(pano_full.shape[1], fov)
+    src_h, src_w = src.shape[:2]
+    native = native_long_side(mode, src_w, src_h, lens, fov)
     target = native if auto_res else long_side
     target = int(min(max(target, MIN_LONG_SIDE), MAX_LONG_SIDE))
 
     w, h = frame_size(ratio, target)
-    frame = equirect_to_perspective(pano_full, yaw, pitch, fov, w, h)
+    frame = project_view(src, mode, lens, yaw, pitch, fov, w, h)
 
+    lens_info = f" · correction fisheye {lens:g}°" if mode == MODE_FISHEYE else ""
     info = (
-        f"✅ Frame validée : **{w}×{h}** ({ratio}) · yaw {yaw:g}° · pitch {pitch:g}° · FOV {fov:g}°  \n"
+        f"✅ Frame validée : **{w}×{h}** ({ratio}) · yaw {yaw:g}° · pitch {pitch:g}° · FOV {fov:g}°{lens_info}  \n"
         f"Résolution native de la source pour ce FOV : ≈ {round(native)} px (côté long)."
     )
     upscale = max(w, h) / native
@@ -135,36 +186,38 @@ def validate_frame(pano_full, yaw, pitch, fov, ratio, auto_res, long_side):
     return frame, info
 
 
-def on_pano_change(image):
-    """Chargement du panorama : garde la version pleine résolution pour la capture."""
-    status = check_equirect(image)
-    if image is None:
-        return status, None
-    return status, np.asarray(image.convert("RGB"))
-
-
 VIEWER_HTML = f'<div id="{TAB_ID}_viewer"></div>'
 
 
 def on_ui_tabs():
     with gr.Blocks(analytics_enabled=False) as tab:
-        pano_full = gr.State(None)  # panorama pleine résolution (numpy)
+        src_full = gr.State(None)  # photo source pleine résolution (numpy)
 
         with gr.Row():
             with gr.Column(scale=2):
-                # Viewer 360° WebGL (javascript/forge360_v2.js) : vue redressée en direct
+                # Viewer WebGL (javascript/forge360_v2.js) : vue redressée en direct
                 gr.HTML(VIEWER_HTML, elem_id=f"{TAB_ID}_viewer_wrap")
                 validate = gr.Button("Valider la frame", variant="primary",
                                      elem_id=f"{TAB_ID}_validate")
 
             with gr.Column(scale=1):
                 pano = gr.Image(
-                    label="Photo 360° (équirectangulaire 2:1)",
+                    label="Photo source (360° 2:1 ou fisheye)",
                     type="pil",
                     elem_id=f"{TAB_ID}_pano",
                 )
-                status = gr.Markdown(check_equirect(None), elem_id=f"{TAB_ID}_status")
+                status = gr.Markdown(status_message(None), elem_id=f"{TAB_ID}_status")
 
+                mode = gr.Radio(
+                    MODES, value=MODE_EQUIRECT,
+                    label="Type de photo (choisi automatiquement selon le ratio)",
+                    elem_id=f"{TAB_ID}_mode",
+                )
+                lens = gr.Slider(
+                    LENS_MIN, LENS_MAX, value=LENS_DEFAULT, step=1,
+                    label="Correction fisheye — angle de l'objectif source, diagonale (°) · plus haut = plus redressé",
+                    elem_id=f"{TAB_ID}_lens",
+                )
                 ratio = gr.Radio(
                     RATIOS, value=DEFAULT_RATIO,
                     label="Format de la capture",
@@ -199,7 +252,7 @@ def on_ui_tabs():
                 frame_info = gr.Markdown("", elem_id=f"{TAB_ID}_frame_info")
                 send = gr.Button("Send to img2img", elem_id=f"{TAB_ID}_send_img2img")
 
-        pano.change(fn=on_pano_change, inputs=[pano], outputs=[status, pano_full])
+        pano.change(fn=on_pano_change, inputs=[pano], outputs=[status, src_full, mode])
 
         # Le viewer JS relit les sliders et suit le changement
         reset.click(fn=lambda: (0, 0, 90), outputs=[yaw, pitch, fov])
@@ -212,7 +265,7 @@ def on_ui_tabs():
 
         validate.click(
             fn=validate_frame,
-            inputs=[pano_full, yaw, pitch, fov, ratio, auto_res, long_side],
+            inputs=[src_full, mode, lens, yaw, pitch, fov, ratio, auto_res, long_side],
             outputs=[frame, frame_info],
         )
 

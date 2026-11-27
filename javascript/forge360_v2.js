@@ -12,7 +12,11 @@
     const FOV_MAX = 140;
     const TEXTURE_LIMIT = 8192;
 
-    const state = { yaw: 0, pitch: 0, fov: 90, ratio: [16, 9], panoW: 0, hasPano: false };
+    // mode : 0 = 360° équirectangulaire, 1 = fisheye ; lens : angle diagonal de l'objectif source (°)
+    const state = {
+        yaw: 0, pitch: 0, fov: 90, ratio: [16, 9],
+        mode: 0, lens: 180, panoW: 0, panoH: 0, hasPano: false,
+    };
     let container, canvas, overlay, gl, uni = {}, tex;
     let dragging = false, lastX = 0, lastY = 0, syncTimer = null, drawPending = false;
 
@@ -23,7 +27,7 @@
 in vec2 pos;
 void main() { gl_Position = vec4(pos, 0.0, 1.0); }`;
 
-    // Même convention que equirect_to_perspective() dans scripts/forge360_v2.py
+    // Même convention que project_view() dans scripts/forge360_v2.py
     const FRAG = `#version 300 es
 precision highp float;
 uniform sampler2D pano;
@@ -31,6 +35,9 @@ uniform vec2 size;
 uniform float yaw;
 uniform float pitch;
 uniform float focal;
+uniform int mode;        // 0 = équirectangulaire, 1 = fisheye équidistant
+uniform float halfLens;  // demi-angle diagonal de l'objectif source (rad)
+uniform vec2 srcSize;    // dimensions de la photo source (px)
 out vec4 color;
 const float PI = 3.14159265358979;
 void main() {
@@ -42,9 +49,26 @@ void main() {
     float ct = cos(yaw), st = sin(yaw);
     float xr = x * ct + zp * st;
     float zr = -x * st + zp * ct;
-    float lon = atan(xr, zr);
-    float lat = asin(clamp(yp / length(vec3(xr, yp, zr)), -1.0, 1.0));
-    color = texture(pano, vec2(lon / (2.0 * PI) + 0.5, 0.5 - lat / PI));
+    vec3 d = normalize(vec3(xr, yp, zr));
+
+    if (mode == 0) {
+        float lon = atan(d.x, d.z);
+        float lat = asin(clamp(d.y, -1.0, 1.0));
+        color = texture(pano, vec2(lon / (2.0 * PI) + 0.5, 0.5 - lat / PI));
+        return;
+    }
+
+    float theta = acos(clamp(d.z, -1.0, 1.0));
+    if (theta > halfLens) { color = vec4(0.0, 0.0, 0.0, 1.0); return; }
+    float phi = atan(d.y, d.x);
+    float fs = 0.5 * length(srcSize) / halfLens;
+    vec2 px = srcSize * 0.5 + fs * theta * vec2(cos(phi), -sin(phi));
+    vec2 uv = px / srcSize;
+    if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) {
+        color = vec4(0.0, 0.0, 0.0, 1.0);
+    } else {
+        color = texture(pano, uv);
+    }
 }`;
 
     // ------------------------------------------------------------------ WebGL
@@ -76,7 +100,7 @@ void main() {
         gl.enableVertexAttribArray(loc);
         gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
 
-        for (const n of ["pano", "size", "yaw", "pitch", "focal"]) uni[n] = gl.getUniformLocation(prog, n);
+        for (const n of ["pano", "size", "yaw", "pitch", "focal", "mode", "halfLens", "srcSize"]) uni[n] = gl.getUniformLocation(prog, n);
 
         tex = gl.createTexture();
         gl.bindTexture(gl.TEXTURE_2D, tex);
@@ -101,6 +125,9 @@ void main() {
             gl.uniform1f(uni.yaw, state.yaw * Math.PI / 180);
             gl.uniform1f(uni.pitch, state.pitch * Math.PI / 180);
             gl.uniform1f(uni.focal, focal);
+            gl.uniform1i(uni.mode, state.mode);
+            gl.uniform1f(uni.halfLens, (state.lens * Math.PI / 180) / 2);
+            gl.uniform2f(uni.srcSize, state.panoW, state.panoH);
             gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
         }
         updateOverlay();
@@ -120,6 +147,7 @@ void main() {
         img.onload = () => {
             if (!gl) return;
             state.panoW = img.naturalWidth;
+            state.panoH = img.naturalHeight;
             const limit = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), TEXTURE_LIMIT);
             let source = img;
             if (img.naturalWidth > limit) {
@@ -169,10 +197,18 @@ void main() {
     function readControls() {
         if (dragging || syncTimer) return;
         let changed = false;
-        for (const name of ["yaw", "pitch", "fov"]) {
+        for (const name of ["yaw", "pitch", "fov", "lens"]) {
             const r = rangeOf(name);
             if (r && parseFloat(r.value) !== state[name]) {
                 state[name] = parseFloat(r.value);
+                changed = true;
+            }
+        }
+        const modeChecked = q(`#${ID}_mode input:checked`);
+        if (modeChecked) {
+            const mode = modeChecked.value.startsWith("360") ? 0 : 1;
+            if (mode !== state.mode) {
+                state.mode = mode;
                 changed = true;
             }
         }
@@ -262,12 +298,14 @@ void main() {
         });
 
         // Sliders -> viewer (en direct pendant le glissé d'un slider)
-        for (const name of ["yaw", "pitch", "fov"]) {
+        for (const name of ["yaw", "pitch", "fov", "lens"]) {
             const el = q(`#${ID}_${name}`);
             if (el) el.addEventListener("input", () => setTimeout(readControls, 0));
         }
-        const ratioEl = q(`#${ID}_ratio`);
-        if (ratioEl) ratioEl.addEventListener("change", () => setTimeout(readControls, 0));
+        for (const name of ["ratio", "mode"]) {
+            const el = q(`#${ID}_${name}`);
+            if (el) el.addEventListener("change", () => setTimeout(readControls, 0));
+        }
         // Filet de sécurité : changements faits côté Python (Recentrer, etc.)
         setInterval(readControls, 250);
     }
@@ -294,13 +332,18 @@ void main() {
 
     function updateOverlay() {
         if (!state.hasPano) {
-            overlay.textContent = "Chargez une photo 360° · Glisser : orienter · Molette : zoom / dézoom · Double-clic : recentrer";
+            overlay.textContent = "Chargez une photo 360° ou fisheye · Glisser : orienter · Molette : zoom / dézoom · Double-clic : recentrer";
             return;
         }
-        const native = state.panoW * Math.tan((state.fov * Math.PI / 180) / 2) / Math.PI;
+        // Focale de la source (px/rad au centre), comme source_focal() côté Python
+        const srcFocal = state.mode === 0
+            ? state.panoW / (2 * Math.PI)
+            : (Math.hypot(state.panoW, state.panoH) / 2) / ((state.lens * Math.PI / 180) / 2);
+        const native = 2 * srcFocal * Math.tan((state.fov * Math.PI / 180) / 2);
+        const lensInfo = state.mode === 1 ? ` · fisheye ${Math.round(state.lens)}°` : "";
         overlay.textContent =
             `Yaw ${Math.round(state.yaw)}° · Pitch ${Math.round(state.pitch)}° · FOV ${Math.round(state.fov)}°` +
-            ` · ${state.ratio.join(":")} · résolution native ≈ ${Math.round(native)} px (côté long)`;
+            `${lensInfo} · ${state.ratio.join(":")} · résolution native ≈ ${Math.round(native)} px (côté long)`;
     }
 
     // ------------------------------------------------------------------ Démarrage

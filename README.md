@@ -11,4 +11,4 @@ Copier ou cloner ce dossier dans `extensions/` de Forge Neo, puis redémarrer l'
 - [x] Section 1 : squelette de l'extension et onglet
 - [x] Section 2 : viewer 360° (yaw / pitch / FOV)
 - [x] Section 3 : capture de la vue à plat
-- [ ] Section 4 : bouton « Envoyer vers img2img »
+- [x] Section 4 : bouton « Envoyer vers img2img »

@@ -2,6 +2,8 @@
 
 Section 1 : squelette, chargement de l'image 360°.
 Section 2 : viewer (yaw / pitch / FOV) et choix du format de capture.
+Section 3 : validation de la frame en pleine résolution.
+Section 4 : envoi de la frame validée vers img2img.
 """
 
 import math
@@ -11,6 +13,11 @@ import gradio as gr
 import numpy as np
 
 from modules import script_callbacks
+
+try:  # Forge Neo / A1111 >= 1.8
+    from modules import infotext_utils as paste_utils
+except ImportError:  # anciennes versions
+    from modules import generation_parameters_copypaste as paste_utils
 
 TAB_TITLE = "360° Capture"
 TAB_ID = "forge360"
@@ -174,6 +181,7 @@ def on_ui_tabs():
                     elem_id=f"{TAB_ID}_frame",
                 )
                 frame_info = gr.Markdown("", elem_id=f"{TAB_ID}_frame_info")
+                send = gr.Button("Send to img2img", elem_id=f"{TAB_ID}_send_img2img")
 
         view_inputs = [pano_small, yaw, pitch, fov, ratio]
 
@@ -195,6 +203,16 @@ def on_ui_tabs():
             fn=validate_frame,
             inputs=[pano_full, yaw, pitch, fov, ratio, long_side],
             outputs=[frame, frame_info],
+        )
+
+        # Envoi de la frame validée vers img2img (Forge bascule sur l'onglet
+        # et place l'image comme image source ; Qwen Edit prend le relais).
+        paste_utils.register_paste_params_button(
+            paste_utils.ParamBinding(
+                paste_button=send,
+                tabname="img2img",
+                source_image_component=frame,
+            )
         )
 
     return [(tab, TAB_TITLE, TAB_ID)]

@@ -4,6 +4,7 @@ Section 1 : squelette, chargement de l'image 360°.
 Section 2 : viewer (yaw / pitch / FOV) et choix du format de capture.
 Section 3 : validation de la frame en pleine résolution.
 Section 4 : envoi de la frame validée vers img2img.
+Section 5 : viewer 360° WebGL interactif (javascript/forge360.js).
 """
 
 import math
@@ -25,10 +26,6 @@ TAB_ID = "forge360"
 # Formats de capture proposés (largeur:hauteur)
 RATIOS = ["1:1", "4:3", "3:2", "16:9", "21:9", "3:4", "2:3", "9:16"]
 DEFAULT_RATIO = "16:9"
-
-# Aperçu rapide : panorama réduit et vue de petite taille
-PREVIEW_PANO_WIDTH = 2048
-PREVIEW_LONG_SIDE = 640
 
 
 # ---------------------------------------------------------------------------
@@ -99,13 +96,6 @@ def check_equirect(image):
     return f"✅ Image 360° chargée : {width}×{height}."
 
 
-def render_preview(pano_small, yaw, pitch, fov, ratio):
-    if pano_small is None:
-        return None
-    w, h = frame_size(ratio, PREVIEW_LONG_SIDE)
-    return equirect_to_perspective(pano_small, yaw, pitch, fov, w, h)
-
-
 def validate_frame(pano_full, yaw, pitch, fov, ratio, long_side):
     """Calcule la frame en pleine résolution à partir du panorama d'origine."""
     if pano_full is None:
@@ -116,31 +106,28 @@ def validate_frame(pano_full, yaw, pitch, fov, ratio, long_side):
     return frame, info
 
 
-def on_pano_change(image, yaw, pitch, fov, ratio):
-    """Chargement du panorama : stocke la version pleine et la version réduite, affiche l'aperçu."""
+def on_pano_change(image):
+    """Chargement du panorama : garde la version pleine résolution pour la capture."""
     status = check_equirect(image)
     if image is None:
-        return status, None, None, None
+        return status, None
+    return status, np.asarray(image.convert("RGB"))
 
-    full = np.asarray(image.convert("RGB"))
-    h, w = full.shape[:2]
-    if w > PREVIEW_PANO_WIDTH:
-        small = cv2.resize(
-            full, (PREVIEW_PANO_WIDTH, round(h * PREVIEW_PANO_WIDTH / w)),
-            interpolation=cv2.INTER_AREA,
-        )
-    else:
-        small = full
 
-    return status, full, small, render_preview(small, yaw, pitch, fov, ratio)
+VIEWER_HTML = f'<div id="{TAB_ID}_viewer"></div>'
 
 
 def on_ui_tabs():
     with gr.Blocks(analytics_enabled=False) as tab:
-        pano_full = gr.State(None)   # panorama pleine résolution (numpy)
-        pano_small = gr.State(None)  # panorama réduit pour l'aperçu
+        pano_full = gr.State(None)  # panorama pleine résolution (numpy)
 
         with gr.Row():
+            with gr.Column(scale=2):
+                # Viewer 360° WebGL (javascript/forge360.js) : vue redressée en direct
+                gr.HTML(VIEWER_HTML, elem_id=f"{TAB_ID}_viewer_wrap")
+                validate = gr.Button("Valider la frame", variant="primary",
+                                     elem_id=f"{TAB_ID}_validate")
+
             with gr.Column(scale=1):
                 pano = gr.Image(
                     label="Photo 360° (équirectangulaire 2:1)",
@@ -158,22 +145,16 @@ def on_ui_tabs():
                                 elem_id=f"{TAB_ID}_yaw")
                 pitch = gr.Slider(-90, 90, value=0, step=1, label="Pitch — orientation verticale (°)",
                                   elem_id=f"{TAB_ID}_pitch")
-                fov = gr.Slider(20, 120, value=90, step=1, label="FOV — champ de vision, côté long (°)",
+                fov = gr.Slider(10, 140, value=90, step=1,
+                                label="FOV — champ de vision, côté long (°) · molette dans le viewer",
                                 elem_id=f"{TAB_ID}_fov")
                 long_side = gr.Slider(512, 2048, value=1024, step=64,
                                       label="Résolution de la capture, côté long (px)",
                                       elem_id=f"{TAB_ID}_long_side")
                 reset = gr.Button("Recentrer la vue", elem_id=f"{TAB_ID}_reset")
 
-            with gr.Column(scale=1):
-                preview = gr.Image(
-                    label="Aperçu de la vue",
-                    type="numpy",
-                    interactive=False,
-                    elem_id=f"{TAB_ID}_preview",
-                )
-                validate = gr.Button("Valider la frame", variant="primary",
-                                     elem_id=f"{TAB_ID}_validate")
+        with gr.Row():
+            with gr.Column():
                 frame = gr.Image(
                     label="Frame validée",
                     type="pil",
@@ -183,21 +164,10 @@ def on_ui_tabs():
                 frame_info = gr.Markdown("", elem_id=f"{TAB_ID}_frame_info")
                 send = gr.Button("Send to img2img", elem_id=f"{TAB_ID}_send_img2img")
 
-        view_inputs = [pano_small, yaw, pitch, fov, ratio]
+        pano.change(fn=on_pano_change, inputs=[pano], outputs=[status, pano_full])
 
-        pano.change(
-            fn=on_pano_change,
-            inputs=[pano, yaw, pitch, fov, ratio],
-            outputs=[status, pano_full, pano_small, preview],
-        )
-        for slider in (yaw, pitch, fov):
-            slider.release(fn=render_preview, inputs=view_inputs, outputs=[preview])
-        ratio.change(fn=render_preview, inputs=view_inputs, outputs=[preview])
-
-        reset.click(
-            fn=lambda: (0, 0, 90),
-            outputs=[yaw, pitch, fov],
-        ).then(fn=render_preview, inputs=view_inputs, outputs=[preview])
+        # Le viewer JS relit les sliders et suit le changement
+        reset.click(fn=lambda: (0, 0, 90), outputs=[yaw, pitch, fov])
 
         validate.click(
             fn=validate_frame,

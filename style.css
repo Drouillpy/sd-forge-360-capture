@@ -1,0 +1,34 @@
+/* Forge 360 — viewer 360° */
+
+#forge360_viewer {
+    position: relative;
+    width: 100%;
+    min-height: 240px;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    background: #141414;
+    overflow: hidden;
+}
+
+.forge360-canvas {
+    display: block;
+    cursor: grab;
+    touch-action: none;
+}
+
+.forge360-canvas.dragging {
+    cursor: grabbing;
+}
+
+.forge360-overlay {
+    position: absolute;
+    left: 8px;
+    bottom: 8px;
+    right: 8px;
+    padding: 4px 8px;
+    font: 12px/1.4 ui-monospace, monospace;
+    color: #fff;
+    background: rgb(0 0 0 / 0.55);
+    pointer-events: none;
+}

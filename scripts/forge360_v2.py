@@ -7,13 +7,17 @@ Section 4 : envoi de la frame validée vers img2img.
 Section 5 : viewer 360° WebGL interactif (javascript/forge360_v2.js).
 Section 6 : résolution native automatique et alerte de pixellisation.
 Section 7 (v2) : photos fisheye / grand-angle (non 2:1) et curseur de correction fisheye.
+Section 8 (v2) : plus d'affichage de la frame ; boutons « Send to img2img » et téléchargement.
 """
 
 import math
+from datetime import datetime
+from pathlib import Path
 
 import cv2
 import gradio as gr
 import numpy as np
+from PIL import Image
 
 from modules import script_callbacks
 
@@ -186,6 +190,32 @@ def validate_frame(src, mode, lens, yaw, pitch, fov, ratio, auto_res, long_side)
     return frame, info
 
 
+DOWNLOAD_DIR = Path.home() / "Downloads"
+DOWNLOAD_ICON = str(Path(__file__).resolve().parent.parent / "images" / "download.svg")
+
+
+def save_frame(*args):
+    """Calcule la frame et l'enregistre en PNG dans le dossier Téléchargements."""
+    frame, info = validate_frame(*args)
+    if frame is None:
+        return info
+    _, mode, lens, yaw, pitch, fov, ratio = args[:7]
+    DOWNLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    name = f"forge360_{stamp}_yaw{yaw:g}_pitch{pitch:g}_fov{fov:g}.png"
+    path = DOWNLOAD_DIR / name
+    Image.fromarray(frame).save(path)
+    return info + f"  \n💾 Enregistrée : `{path}`"
+
+
+def chain_js(dependency, js):
+    """Enchaîne une fonction JS après un évènement (Gradio 4 : js=, Gradio 3 : _js=)."""
+    try:
+        return dependency.then(fn=None, js=js)
+    except TypeError:
+        return dependency.then(fn=None, _js=js)
+
+
 VIEWER_HTML = f'<div id="{TAB_ID}_viewer"></div>'
 
 
@@ -197,8 +227,19 @@ def on_ui_tabs():
             with gr.Column(scale=2):
                 # Viewer WebGL (javascript/forge360_v2.js) : vue redressée en direct
                 gr.HTML(VIEWER_HTML, elem_id=f"{TAB_ID}_viewer_wrap")
-                validate = gr.Button("Valider la frame", variant="primary",
-                                     elem_id=f"{TAB_ID}_validate")
+                with gr.Row():
+                    send = gr.Button("Send to img2img", variant="primary", scale=1,
+                                     elem_id=f"{TAB_ID}_send_img2img")
+                    download = gr.Button("", icon=DOWNLOAD_ICON, scale=0, min_width=56,
+                                         elem_id=f"{TAB_ID}_download")
+                frame_info = gr.Markdown("", elem_id=f"{TAB_ID}_frame_info")
+
+                # Éléments techniques masqués : la frame calculée et le bouton
+                # qui la transmet à img2img via le mécanisme natif de Forge.
+                frame = gr.Image(type="pil", interactive=False,
+                                 elem_id=f"{TAB_ID}_frame", elem_classes=["forge360v2-hidden"])
+                send_proxy = gr.Button("send", elem_id=f"{TAB_ID}_send_proxy",
+                                       elem_classes=["forge360v2-hidden"])
 
             with gr.Column(scale=1):
                 pano = gr.Image(
@@ -241,17 +282,6 @@ def on_ui_tabs():
                                       elem_id=f"{TAB_ID}_long_side")
                 reset = gr.Button("Recentrer la vue", elem_id=f"{TAB_ID}_reset")
 
-        with gr.Row():
-            with gr.Column():
-                frame = gr.Image(
-                    label="Frame validée",
-                    type="pil",
-                    interactive=False,
-                    elem_id=f"{TAB_ID}_frame",
-                )
-                frame_info = gr.Markdown("", elem_id=f"{TAB_ID}_frame_info")
-                send = gr.Button("Send to img2img", elem_id=f"{TAB_ID}_send_img2img")
-
         pano.change(fn=on_pano_change, inputs=[pano], outputs=[status, src_full, mode])
 
         # Le viewer JS relit les sliders et suit le changement
@@ -263,17 +293,19 @@ def on_ui_tabs():
             outputs=[long_side],
         )
 
-        validate.click(
-            fn=validate_frame,
-            inputs=[src_full, mode, lens, yaw, pitch, fov, ratio, auto_res, long_side],
-            outputs=[frame, frame_info],
-        )
+        capture_inputs = [src_full, mode, lens, yaw, pitch, fov, ratio, auto_res, long_side]
 
-        # Envoi de la frame validée vers img2img (Forge bascule sur l'onglet
-        # et place l'image comme image source ; Qwen Edit prend le relais).
+        # Send : calcule la frame, puis déclenche le bouton masqué d'envoi vers img2img
+        # (Forge bascule sur l'onglet et place l'image comme image source ; Qwen Edit prend le relais).
+        computed = send.click(fn=validate_frame, inputs=capture_inputs, outputs=[frame, frame_info])
+        chain_js(computed, f"() => {{ gradioApp().querySelector('#{TAB_ID}_send_proxy').click(); }}")
+
+        # Téléchargement : enregistre la frame en PNG dans le dossier Téléchargements
+        download.click(fn=save_frame, inputs=capture_inputs, outputs=[frame_info])
+
         paste_utils.register_paste_params_button(
             paste_utils.ParamBinding(
-                paste_button=send,
+                paste_button=send_proxy,
                 tabname="img2img",
                 source_image_component=frame,
             )

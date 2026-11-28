@@ -32,3 +32,7 @@
     background: rgb(0 0 0 / 0.55);
     pointer-events: none;
 }
+
+.forge360v2-hidden {
+    display: none !important;
+}

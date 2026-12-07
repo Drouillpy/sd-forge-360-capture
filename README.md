@@ -14,6 +14,7 @@ The typical use case: shoot or generate a 360° panorama of a place, aim a "virt
 - **Two source types**, detected automatically from the image ratio:
   - **360° equirectangular (2:1)** panoramas.
   - **Fisheye / wide-angle** photos, with a *fisheye correction* slider (lens angle measured on the diagonal) to straighten lines.
+- **English / French interface**: a language switch at the top of the tab changes every label, message and viewer hint instantly. Your choice is remembered (stored in `settings.json` in the extension folder).
 - **Capture formats**: 1:1, 4:3, 3:2, 16:9, 21:9, 3:4, 2:3, 9:16.
 - **Native resolution** (recommended): the frame is rendered at the resolution the source can actually provide for the chosen FOV, so it never looks pixelated. You can also set the long side manually (512–4096 px). A warning appears if the frame would be upscaled.
 - **Full-resolution rendering**: frames are computed in Python from the original image, not from the on-screen preview.
@@ -32,11 +33,12 @@ No extra Python package is needed: the extension only uses what Forge already sh
 
 ## Usage
 
-1. Drop a 360° panorama (2:1) or a fisheye photo into **Photo source**. The source type is chosen automatically.
-2. For a fisheye photo, adjust **Correction fisheye** until straight lines look straight.
-3. Pick a **capture format** (16:9 by default).
-4. Aim in the viewer: drag to look around, wheel to zoom. The yaw / pitch / FOV sliders follow and can also be set by hand.
-5. Click **Send to img2img**, **🧹 Cleaner** or the **download** button.
+1. Pick your language (**English** / **Français**) at the top right of the tab.
+2. Drop a 360° panorama (2:1) or a fisheye photo into **Source photo**. The source type is chosen automatically.
+3. For a fisheye photo, adjust **Fisheye correction** until straight lines look straight.
+4. Pick a **capture format** (16:9 by default).
+5. Aim in the viewer: drag to look around, wheel to zoom. The yaw / pitch / FOV sliders follow and can also be set by hand.
+6. Click **Send to img2img**, **🧹 Cleaner** or the **download** button.
 
 Tips:
 - Wider FOV = more of the scene and fewer pixels per degree; narrower FOV = zoomed-in detail. Keep an eye on the native resolution in the overlay.
@@ -44,7 +46,7 @@ Tips:
 
 ## Notes
 
-- The interface labels are in French.
+- The interface is available in English (default) and French.
 - Tested with Forge Neo (Gradio 4).
 
 ## License

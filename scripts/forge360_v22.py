@@ -9,8 +9,10 @@ Section 6 : résolution native automatique et alerte de pixellisation.
 Section 7 (v2) : photos fisheye / grand-angle (non 2:1) et curseur de correction fisheye.
 Section 8 (v2) : plus d'affichage de la frame ; boutons « Send to img2img » et téléchargement.
 Section 9 (v2.2) : icône de téléchargement en CSS ; bouton « Cleaner » (envoi vers forge2_cleaner).
+Section 10 (v2.2) : interface bilingue français / anglais (sélecteur, choix mémorisé).
 """
 
+import json
 import math
 from datetime import datetime
 from pathlib import Path
@@ -34,10 +36,97 @@ TAB_ID = "forge360v22"
 RATIOS = ["1:1", "4:3", "3:2", "16:9", "21:9", "3:4", "2:3", "9:16"]
 DEFAULT_RATIO = "16:9"
 
-# Type de photo source (le JS teste le préfixe « 360 »)
-MODE_EQUIRECT = "360° équirectangulaire (2:1)"
-MODE_FISHEYE = "Fisheye / grand-angle"
+# Type de photo source : valeurs internes indépendantes de la langue
+# (le JS repère le mode par la position du bouton coché : 0 = 360°, 1 = fisheye)
+MODE_EQUIRECT = "equirect"
+MODE_FISHEYE = "fisheye"
 MODES = [MODE_EQUIRECT, MODE_FISHEYE]
+
+# ---------------------------------------------------------------------------
+# Langue de l'interface (le JS lit la position du bouton coché : 0 = fr, 1 = en)
+# ---------------------------------------------------------------------------
+
+LANGS = [("Français", "fr"), ("English", "en")]
+DEFAULT_LANG = "en"
+SETTINGS_FILE = Path(__file__).resolve().parent.parent / "settings.json"
+
+TEXTS = {
+    "fr": {
+        "pano": "Photo source (360° 2:1 ou fisheye)",
+        "mode": "Type de photo (choisi automatiquement selon le ratio)",
+        "mode_equirect": "360° équirectangulaire (2:1)",
+        "mode_fisheye": "Fisheye / grand-angle",
+        "lens": "Correction fisheye — angle de l'objectif source, diagonale (°) · plus haut = plus redressé",
+        "ratio": "Format de la capture",
+        "yaw": "Yaw — orientation horizontale (°)",
+        "pitch": "Pitch — orientation verticale (°)",
+        "fov": "FOV — champ de vision, côté long (°) · molette dans le viewer",
+        "auto_res": "Résolution native de la source (recommandé, sans pixellisation)",
+        "long_side": "Résolution manuelle de la capture, côté long (px)",
+        "reset": "Recentrer la vue",
+        "status_empty": "Chargez une photo 360° (équirectangulaire 2:1) ou une photo fisheye / grand-angle.",
+        "status_360": "✅ Photo 360° chargée : {w}×{h}.",
+        "status_fisheye": ("✅ Photo {w}×{h} ({r:.2f}:1) : mode **fisheye** activé. Réglez le curseur "
+                           "« Correction fisheye » jusqu'à ce que les lignes droites le redeviennent."),
+        "no_photo": "⚠️ Chargez d'abord une photo.",
+        "lens_info": " · correction fisheye {lens:g}°",
+        "frame_ok": "✅ Frame validée : **{w}×{h}** ({ratio}) · yaw {yaw:g}° · pitch {pitch:g}° · FOV {fov:g}°{lens_info}",
+        "native": "Résolution native de la source pour ce FOV : ≈ {native} px (côté long).",
+        "upscale": ("⚠️ Capture agrandie ×{k:.1f} : elle sera pixellisée. "
+                    "Dézoomez (molette / FOV plus grand) ou baissez la résolution."),
+        "saved": "💾 Enregistrée : `{path}`",
+    },
+    "en": {
+        "pano": "Source photo (360° 2:1 or fisheye)",
+        "mode": "Photo type (chosen automatically from the aspect ratio)",
+        "mode_equirect": "360° equirectangular (2:1)",
+        "mode_fisheye": "Fisheye / wide-angle",
+        "lens": "Fisheye correction — source lens angle, diagonal (°) · higher = straighter",
+        "ratio": "Capture format",
+        "yaw": "Yaw — horizontal direction (°)",
+        "pitch": "Pitch — vertical direction (°)",
+        "fov": "FOV — field of view, long side (°) · mouse wheel in the viewer",
+        "auto_res": "Native source resolution (recommended, no pixelation)",
+        "long_side": "Manual capture resolution, long side (px)",
+        "reset": "Re-center view",
+        "status_empty": "Load a 360° photo (2:1 equirectangular) or a fisheye / wide-angle photo.",
+        "status_360": "✅ 360° photo loaded: {w}×{h}.",
+        "status_fisheye": ("✅ Photo {w}×{h} ({r:.2f}:1): **fisheye** mode enabled. Adjust the "
+                           "“Fisheye correction” slider until straight lines look straight again."),
+        "no_photo": "⚠️ Load a photo first.",
+        "lens_info": " · fisheye correction {lens:g}°",
+        "frame_ok": "✅ Frame ready: **{w}×{h}** ({ratio}) · yaw {yaw:g}° · pitch {pitch:g}° · FOV {fov:g}°{lens_info}",
+        "native": "Native source resolution for this FOV: ≈ {native} px (long side).",
+        "upscale": ("⚠️ Capture upscaled ×{k:.1f}: it will look pixelated. "
+                    "Zoom out (mouse wheel / wider FOV) or lower the resolution."),
+        "saved": "💾 Saved: `{path}`",
+    },
+}
+
+
+def tr(lang, key, **kwargs):
+    """Texte de l'interface dans la langue choisie (anglais si la langue est inconnue)."""
+    text = TEXTS.get(lang, TEXTS[DEFAULT_LANG])[key]
+    return text.format(**kwargs) if kwargs else text
+
+
+def load_lang():
+    try:
+        lang = json.loads(SETTINGS_FILE.read_text(encoding="utf-8")).get("lang")
+        return lang if lang in TEXTS else DEFAULT_LANG
+    except (OSError, ValueError):
+        return DEFAULT_LANG
+
+
+def save_lang(lang):
+    try:
+        SETTINGS_FILE.write_text(json.dumps({"lang": lang}), encoding="utf-8")
+    except OSError:
+        pass  # dossier en lecture seule : le choix ne sera simplement pas mémorisé
+
+
+def mode_choices(lang):
+    return [(tr(lang, "mode_equirect"), MODE_EQUIRECT), (tr(lang, "mode_fisheye"), MODE_FISHEYE)]
 
 # Correction fisheye : angle de l'objectif source, mesuré sur la diagonale de la photo
 LENS_MIN, LENS_MAX, LENS_DEFAULT = 40, 240, 180
@@ -143,31 +232,43 @@ def is_equirect(image):
     return abs(width / height - 2.0) <= 0.02
 
 
-def status_message(image):
+def status_message(image, lang=DEFAULT_LANG):
     if image is None:
-        return "Chargez une photo 360° (équirectangulaire 2:1) ou une photo fisheye / grand-angle."
+        return tr(lang, "status_empty")
     width, height = image.size
     if is_equirect(image):
-        return f"✅ Photo 360° chargée : {width}×{height}."
-    return (
-        f"✅ Photo {width}×{height} ({width / height:.2f}:1) : mode **fisheye** activé. "
-        "Réglez le curseur « Correction fisheye » jusqu'à ce que les lignes droites le redeviennent."
-    )
+        return tr(lang, "status_360", w=width, h=height)
+    return tr(lang, "status_fisheye", w=width, h=height, r=width / height)
 
 
-def on_pano_change(image):
+def on_pano_change(image, lang):
     """Chargement : garde la photo pleine résolution et choisit le mode selon le ratio."""
-    status = status_message(image)
+    status = status_message(image, lang)
     if image is None:
         return status, None, gr.update()
     mode = MODE_EQUIRECT if is_equirect(image) else MODE_FISHEYE
     return status, np.asarray(image.convert("RGB")), gr.update(value=mode)
 
 
-def validate_frame(src, mode, lens, yaw, pitch, fov, ratio, auto_res, long_side):
+def on_lang_change(lang, image, mode):
+    """Bascule FR / EN : libellés, choix du type de photo et message d'état ; choix mémorisé."""
+    save_lang(lang)
+    label = lambda key: gr.update(label=tr(lang, key))
+    return (
+        label("pano"),
+        status_message(image, lang),
+        gr.update(label=tr(lang, "mode"), choices=mode_choices(lang), value=mode),
+        label("lens"), label("ratio"), label("yaw"), label("pitch"), label("fov"),
+        label("auto_res"), label("long_side"),
+        gr.update(value=tr(lang, "reset")),
+        "",  # l'ancien message de frame était dans l'autre langue
+    )
+
+
+def validate_frame(src, mode, lens, yaw, pitch, fov, ratio, auto_res, long_side, lang=DEFAULT_LANG):
     """Calcule la frame en pleine résolution à partir de la photo d'origine."""
     if src is None:
-        return None, "⚠️ Chargez d'abord une photo."
+        return None, tr(lang, "no_photo")
 
     src_h, src_w = src.shape[:2]
     native = native_long_side(mode, src_w, src_h, lens, fov)
@@ -177,17 +278,14 @@ def validate_frame(src, mode, lens, yaw, pitch, fov, ratio, auto_res, long_side)
     w, h = frame_size(ratio, target)
     frame = project_view(src, mode, lens, yaw, pitch, fov, w, h)
 
-    lens_info = f" · correction fisheye {lens:g}°" if mode == MODE_FISHEYE else ""
+    lens_info = tr(lang, "lens_info", lens=lens) if mode == MODE_FISHEYE else ""
     info = (
-        f"✅ Frame validée : **{w}×{h}** ({ratio}) · yaw {yaw:g}° · pitch {pitch:g}° · FOV {fov:g}°{lens_info}  \n"
-        f"Résolution native de la source pour ce FOV : ≈ {round(native)} px (côté long)."
+        tr(lang, "frame_ok", w=w, h=h, ratio=ratio, yaw=yaw, pitch=pitch, fov=fov, lens_info=lens_info)
+        + "  \n" + tr(lang, "native", native=round(native))
     )
     upscale = max(w, h) / native
     if upscale > 1.05:
-        info += (
-            f"  \n⚠️ Capture agrandie ×{upscale:.1f} : elle sera pixellisée. "
-            "Dézoomez (molette / FOV plus grand) ou baissez la résolution."
-        )
+        info += "  \n" + tr(lang, "upscale", k=upscale)
     return frame, info
 
 
@@ -205,7 +303,8 @@ def save_frame(*args):
     name = f"forge360_{stamp}_yaw{yaw:g}_pitch{pitch:g}_fov{fov:g}.png"
     path = DOWNLOAD_DIR / name
     Image.fromarray(frame).save(path)
-    return info + f"  \n💾 Enregistrée : `{path}`"
+    lang = args[9] if len(args) > 9 else DEFAULT_LANG
+    return info + "  \n" + tr(lang, "saved", path=path)
 
 
 def chain_js(dependency, js, **kwargs):
@@ -220,6 +319,9 @@ VIEWER_HTML = f'<div id="{TAB_ID}_viewer"></div>'
 
 
 def on_ui_tabs():
+    lang0 = load_lang()  # langue choisie la dernière fois
+    t = lambda key: tr(lang0, key)
+
     with gr.Blocks(analytics_enabled=False) as tab:
         src_full = gr.State(None)  # photo source pleine résolution (numpy)
 
@@ -248,47 +350,58 @@ def on_ui_tabs():
                                        elem_classes=["forge360v22-hidden"])
 
             with gr.Column(scale=1):
+                # value=load_lang : relu à chaque chargement de la page ; s'il diffère de
+                # lang0, l'évènement change remet tous les libellés dans la bonne langue.
+                lang = gr.Radio(
+                    LANGS, value=load_lang, show_label=False, container=False,
+                    elem_id=f"{TAB_ID}_lang", elem_classes=["forge360v22-lang"],
+                )
                 pano = gr.Image(
-                    label="Photo source (360° 2:1 ou fisheye)",
+                    label=t("pano"),
                     type="pil",
                     elem_id=f"{TAB_ID}_pano",
                 )
-                status = gr.Markdown(status_message(None), elem_id=f"{TAB_ID}_status")
+                status = gr.Markdown(status_message(None, lang0), elem_id=f"{TAB_ID}_status")
 
                 mode = gr.Radio(
-                    MODES, value=MODE_EQUIRECT,
-                    label="Type de photo (choisi automatiquement selon le ratio)",
+                    mode_choices(lang0), value=MODE_EQUIRECT,
+                    label=t("mode"),
                     elem_id=f"{TAB_ID}_mode",
                 )
                 lens = gr.Slider(
                     LENS_MIN, LENS_MAX, value=LENS_DEFAULT, step=1,
-                    label="Correction fisheye — angle de l'objectif source, diagonale (°) · plus haut = plus redressé",
+                    label=t("lens"),
                     elem_id=f"{TAB_ID}_lens",
                 )
                 ratio = gr.Radio(
                     RATIOS, value=DEFAULT_RATIO,
-                    label="Format de la capture",
+                    label=t("ratio"),
                     elem_id=f"{TAB_ID}_ratio",
                 )
-                yaw = gr.Slider(-180, 180, value=0, step=1, label="Yaw — orientation horizontale (°)",
+                yaw = gr.Slider(-180, 180, value=0, step=1, label=t("yaw"),
                                 elem_id=f"{TAB_ID}_yaw")
-                pitch = gr.Slider(-90, 90, value=0, step=1, label="Pitch — orientation verticale (°)",
+                pitch = gr.Slider(-90, 90, value=0, step=1, label=t("pitch"),
                                   elem_id=f"{TAB_ID}_pitch")
-                fov = gr.Slider(10, 140, value=90, step=1,
-                                label="FOV — champ de vision, côté long (°) · molette dans le viewer",
+                fov = gr.Slider(10, 140, value=90, step=1, label=t("fov"),
                                 elem_id=f"{TAB_ID}_fov")
                 auto_res = gr.Checkbox(
                     value=True,
-                    label="Résolution native de la source (recommandé, sans pixellisation)",
+                    label=t("auto_res"),
                     elem_id=f"{TAB_ID}_auto_res",
                 )
                 long_side = gr.Slider(MIN_LONG_SIDE, MAX_LONG_SIDE, value=1024, step=64,
-                                      label="Résolution manuelle de la capture, côté long (px)",
+                                      label=t("long_side"),
                                       interactive=False,
                                       elem_id=f"{TAB_ID}_long_side")
-                reset = gr.Button("Recentrer la vue", elem_id=f"{TAB_ID}_reset")
+                reset = gr.Button(t("reset"), elem_id=f"{TAB_ID}_reset")
 
-        pano.change(fn=on_pano_change, inputs=[pano], outputs=[status, src_full, mode])
+        pano.change(fn=on_pano_change, inputs=[pano, lang], outputs=[status, src_full, mode])
+
+        # Bascule de langue (le viewer JS suit le bouton coché de son côté)
+        lang.change(
+            fn=on_lang_change, inputs=[lang, pano, mode],
+            outputs=[pano, status, mode, lens, ratio, yaw, pitch, fov, auto_res, long_side, reset, frame_info],
+        )
 
         # Le viewer JS relit les sliders et suit le changement
         reset.click(fn=lambda: (0, 0, 90), outputs=[yaw, pitch, fov])
@@ -299,7 +412,7 @@ def on_ui_tabs():
             outputs=[long_side],
         )
 
-        capture_inputs = [src_full, mode, lens, yaw, pitch, fov, ratio, auto_res, long_side]
+        capture_inputs = [src_full, mode, lens, yaw, pitch, fov, ratio, auto_res, long_side, lang]
 
         # Send : calcule la frame, puis déclenche le bouton masqué d'envoi vers img2img
         # (Forge bascule sur l'onglet et place l'image comme image source ; Qwen Edit prend le relais).

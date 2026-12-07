@@ -15,13 +15,39 @@
     // mode : 0 = 360° équirectangulaire, 1 = fisheye ; lens : angle diagonal de l'objectif source (°)
     const state = {
         yaw: 0, pitch: 0, fov: 90, ratio: [16, 9],
-        mode: 0, lens: 180, panoW: 0, panoH: 0, hasPano: false,
+        mode: 0, lens: 180, panoW: 0, panoH: 0, hasPano: false, lang: "en",
     };
     let container, canvas, overlay, gl, uni = {}, tex;
     let dragging = false, lastX = 0, lastY = 0, syncTimer = null, drawPending = false;
 
     const app = () => (typeof gradioApp === "function" ? gradioApp() : document);
     const q = (sel) => app().querySelector(sel);
+
+    // Textes du viewer, dans la langue du sélecteur de l'onglet
+    const TEXTS = {
+        fr: {
+            empty: "Chargez une photo 360° ou fisheye · Glisser : orienter · Molette : zoom / dézoom · Double-clic : recentrer",
+            native: "résolution native ≈ {n} px (côté long)",
+            noWebgl: "WebGL2 indisponible dans ce navigateur : viewer désactivé.",
+            webglError: "Erreur WebGL : {msg}",
+            noCleaner: "Extension Cleaner introuvable : installez forge2_cleaner.",
+        },
+        en: {
+            empty: "Load a 360° or fisheye photo · Drag: look around · Wheel: zoom in / out · Double-click: re-center",
+            native: "native resolution ≈ {n} px (long side)",
+            noWebgl: "WebGL2 is not available in this browser: viewer disabled.",
+            webglError: "WebGL error: {msg}",
+            noCleaner: "Cleaner extension not found: install forge2_cleaner.",
+        },
+    };
+    const t = (key, vars = {}) =>
+        (TEXTS[state.lang] || TEXTS.en)[key].replace(/\{(\w+)\}/g, (_, k) => vars[k]);
+
+    // Position du bouton radio coché dans un groupe Gradio (-1 si aucun)
+    function checkedIndex(name) {
+        const radios = [...app().querySelectorAll(`#${ID}_${name} input[type=radio]`)];
+        return radios.findIndex((r) => r.checked);
+    }
 
     const VERT = `#version 300 es
 in vec2 pos;
@@ -84,7 +110,7 @@ void main() {
     function initGL() {
         gl = canvas.getContext("webgl2");
         if (!gl) {
-            overlay.textContent = "WebGL2 indisponible dans ce navigateur : viewer désactivé.";
+            overlay.textContent = t("noWebgl");
             return false;
         }
         const prog = gl.createProgram();
@@ -204,13 +230,17 @@ void main() {
                 changed = true;
             }
         }
-        const modeChecked = q(`#${ID}_mode input:checked`);
-        if (modeChecked) {
-            const mode = modeChecked.value.startsWith("360") ? 0 : 1;
-            if (mode !== state.mode) {
-                state.mode = mode;
-                changed = true;
-            }
+        // Mode et langue : position du bouton coché (0 = 360° / français, 1 = fisheye / anglais),
+        // indépendante du texte affiché
+        const mode = checkedIndex("mode");
+        if (mode >= 0 && mode !== state.mode) {
+            state.mode = mode;
+            changed = true;
+        }
+        const lang = checkedIndex("lang") === 0 ? "fr" : "en";
+        if (lang !== state.lang) {
+            state.lang = lang;
+            changed = true;
         }
         const checked = q(`#${ID}_ratio input:checked`);
         if (checked) {
@@ -302,7 +332,7 @@ void main() {
             const el = q(`#${ID}_${name}`);
             if (el) el.addEventListener("input", () => setTimeout(readControls, 0));
         }
-        for (const name of ["ratio", "mode"]) {
+        for (const name of ["ratio", "mode", "lang"]) {
             const el = q(`#${ID}_${name}`);
             if (el) el.addEventListener("change", () => setTimeout(readControls, 0));
         }
@@ -332,7 +362,7 @@ void main() {
 
     function updateOverlay() {
         if (!state.hasPano) {
-            overlay.textContent = "Chargez une photo 360° ou fisheye · Glisser : orienter · Molette : zoom / dézoom · Double-clic : recentrer";
+            overlay.textContent = t("empty");
             return;
         }
         // Focale de la source (px/rad au centre), comme source_focal() côté Python
@@ -343,7 +373,7 @@ void main() {
         const lensInfo = state.mode === 1 ? ` · fisheye ${Math.round(state.lens)}°` : "";
         overlay.textContent =
             `Yaw ${Math.round(state.yaw)}° · Pitch ${Math.round(state.pitch)}° · FOV ${Math.round(state.fov)}°` +
-            `${lensInfo} · ${state.ratio.join(":")} · résolution native ≈ ${Math.round(native)} px (côté long)`;
+            `${lensInfo} · ${state.ratio.join(":")} · ${t("native", { n: Math.round(native) })}`;
     }
 
     // ------------------------------------------------------------------ Démarrage
@@ -362,7 +392,7 @@ void main() {
         try {
             if (!initGL()) return;
         } catch (err) {
-            overlay.textContent = `Erreur WebGL : ${err.message}`;
+            overlay.textContent = t("webglError", { msg: err.message });
             return;
         }
         new ResizeObserver(layout).observe(container);
@@ -397,7 +427,7 @@ void main() {
         const input = q("#Cleaner_image .forge-file-upload");
         if (!url) return [];
         if (!tab || !input) {
-            alert("Extension Cleaner introuvable : installez forge2_cleaner.");
+            alert(t("noCleaner"));
             return [];
         }
         try {

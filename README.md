@@ -46,3 +46,7 @@ Tips:
 
 - The interface labels are in French.
 - Tested with Forge Neo (Gradio 4).
+
+## License
+
+[MIT](LICENSE)

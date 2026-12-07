@@ -1,6 +1,6 @@
-/* Forge 360 v2 — viewer 360° */
+/* Forge 360 v2.2 — viewer 360° */
 
-#forge360v2_viewer {
+#forge360v22_viewer {
     position: relative;
     width: 100%;
     min-height: 240px;
@@ -11,17 +11,17 @@
     overflow: hidden;
 }
 
-.forge360v2-canvas {
+.forge360v22-canvas {
     display: block;
     cursor: grab;
     touch-action: none;
 }
 
-.forge360v2-canvas.dragging {
+.forge360v22-canvas.dragging {
     cursor: grabbing;
 }
 
-.forge360v2-overlay {
+.forge360v22-overlay {
     position: absolute;
     left: 8px;
     bottom: 8px;
@@ -33,6 +33,6 @@
     pointer-events: none;
 }
 
-.forge360v2-hidden {
+.forge360v22-hidden {
     display: none !important;
 }

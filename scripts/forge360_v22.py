@@ -1,10 +1,10 @@
-"""Forge 360 v2 — onglet de capture de vues à plat depuis une photo 360° ou fisheye.
+"""Forge 360 v2.2 — onglet de capture de vues à plat depuis une photo 360° ou fisheye.
 
 Section 1 : squelette, chargement de l'image 360°.
 Section 2 : viewer (yaw / pitch / FOV) et choix du format de capture.
 Section 3 : validation de la frame en pleine résolution.
 Section 4 : envoi de la frame validée vers img2img.
-Section 5 : viewer 360° WebGL interactif (javascript/forge360_v2.js).
+Section 5 : viewer 360° WebGL interactif (javascript/forge360_v22.js).
 Section 6 : résolution native automatique et alerte de pixellisation.
 Section 7 (v2) : photos fisheye / grand-angle (non 2:1) et curseur de correction fisheye.
 Section 8 (v2) : plus d'affichage de la frame ; boutons « Send to img2img » et téléchargement.
@@ -26,8 +26,8 @@ try:  # Forge Neo / A1111 >= 1.8
 except ImportError:  # anciennes versions
     from modules import generation_parameters_copypaste as paste_utils
 
-TAB_TITLE = "360° Capture v2"
-TAB_ID = "forge360v2"
+TAB_TITLE = "360° Capture v2.2"
+TAB_ID = "forge360v22"
 
 # Formats de capture proposés (largeur:hauteur)
 RATIOS = ["1:1", "4:3", "3:2", "16:9", "21:9", "3:4", "2:3", "9:16"]
@@ -47,7 +47,7 @@ MAX_LONG_SIDE = 4096
 
 
 # ---------------------------------------------------------------------------
-# Projections (même convention que le shader de javascript/forge360_v2.js)
+# Projections (même convention que le shader de javascript/forge360_v22.js)
 # ---------------------------------------------------------------------------
 
 def frame_size(ratio, long_side):
@@ -225,7 +225,7 @@ def on_ui_tabs():
 
         with gr.Row():
             with gr.Column(scale=2):
-                # Viewer WebGL (javascript/forge360_v2.js) : vue redressée en direct
+                # Viewer WebGL (javascript/forge360_v22.js) : vue redressée en direct
                 gr.HTML(VIEWER_HTML, elem_id=f"{TAB_ID}_viewer_wrap")
                 with gr.Row():
                     send = gr.Button("Send to img2img", variant="primary", scale=1,
@@ -237,9 +237,9 @@ def on_ui_tabs():
                 # Éléments techniques masqués : la frame calculée et le bouton
                 # qui la transmet à img2img via le mécanisme natif de Forge.
                 frame = gr.Image(type="pil", interactive=False,
-                                 elem_id=f"{TAB_ID}_frame", elem_classes=["forge360v2-hidden"])
+                                 elem_id=f"{TAB_ID}_frame", elem_classes=["forge360v22-hidden"])
                 send_proxy = gr.Button("send", elem_id=f"{TAB_ID}_send_proxy",
-                                       elem_classes=["forge360v2-hidden"])
+                                       elem_classes=["forge360v22-hidden"])
 
             with gr.Column(scale=1):
                 pano = gr.Image(

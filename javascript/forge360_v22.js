@@ -1,4 +1,4 @@
-// Forge 360 v2 — viewer 360° WebGL.
+// Forge 360 v2.2 — viewer 360° WebGL.
 // Projette le panorama équirectangulaire en perspective (vue redressée) en temps réel.
 // Glisser : orienter · Molette : zoom / dézoom · Double-clic : recentrer.
 // Les valeurs sont synchronisées avec les sliders Gradio (yaw, pitch, FOV) :
@@ -7,7 +7,7 @@
 (function () {
     "use strict";
 
-    const ID = "forge360v2";
+    const ID = "forge360v22";
     const FOV_MIN = 10;
     const FOV_MAX = 140;
     const TEXTURE_LIMIT = 8192;
@@ -27,7 +27,7 @@
 in vec2 pos;
 void main() { gl_Position = vec4(pos, 0.0, 1.0); }`;
 
-    // Même convention que project_view() dans scripts/forge360_v2.py
+    // Même convention que project_view() dans scripts/forge360_v22.py
     const FRAG = `#version 300 es
 precision highp float;
 uniform sampler2D pano;
@@ -354,9 +354,9 @@ void main() {
         container.dataset.ready = "1";
 
         canvas = document.createElement("canvas");
-        canvas.className = "forge360v2-canvas";
+        canvas.className = "forge360v22-canvas";
         overlay = document.createElement("div");
-        overlay.className = "forge360v2-overlay";
+        overlay.className = "forge360v22-overlay";
         container.append(canvas, overlay);
 
         try {

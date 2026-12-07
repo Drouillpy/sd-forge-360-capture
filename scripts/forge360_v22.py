@@ -8,6 +8,7 @@ Section 5 : viewer 360° WebGL interactif (javascript/forge360_v22.js).
 Section 6 : résolution native automatique et alerte de pixellisation.
 Section 7 (v2) : photos fisheye / grand-angle (non 2:1) et curseur de correction fisheye.
 Section 8 (v2) : plus d'affichage de la frame ; boutons « Send to img2img » et téléchargement.
+Section 9 (v2.2) : icône de téléchargement en CSS ; bouton « Cleaner » (envoi vers forge2_cleaner).
 """
 
 import math
@@ -191,7 +192,6 @@ def validate_frame(src, mode, lens, yaw, pitch, fov, ratio, auto_res, long_side)
 
 
 DOWNLOAD_DIR = Path.home() / "Downloads"
-DOWNLOAD_ICON = str(Path(__file__).resolve().parent.parent / "images" / "download.svg")
 
 
 def save_frame(*args):
@@ -208,12 +208,12 @@ def save_frame(*args):
     return info + f"  \n💾 Enregistrée : `{path}`"
 
 
-def chain_js(dependency, js):
+def chain_js(dependency, js, **kwargs):
     """Enchaîne une fonction JS après un évènement (Gradio 4 : js=, Gradio 3 : _js=)."""
     try:
-        return dependency.then(fn=None, js=js)
+        return dependency.then(fn=None, js=js, **kwargs)
     except TypeError:
-        return dependency.then(fn=None, _js=js)
+        return dependency.then(fn=None, _js=js, **kwargs)
 
 
 VIEWER_HTML = f'<div id="{TAB_ID}_viewer"></div>'
@@ -230,8 +230,14 @@ def on_ui_tabs():
                 with gr.Row():
                     send = gr.Button("Send to img2img", variant="primary", scale=1,
                                      elem_id=f"{TAB_ID}_send_img2img")
-                    download = gr.Button("", icon=DOWNLOAD_ICON, scale=0, min_width=56,
-                                         elem_id=f"{TAB_ID}_download")
+                    # Masqué par le JS si l'extension Cleaner n'est pas installée
+                    to_cleaner = gr.Button("🧹 Cleaner", scale=0, min_width=110,
+                                           elem_id=f"{TAB_ID}_send_cleaner")
+                    # Icône dessinée en CSS (style.css) : Forge Neo ne sert pas
+                    # le fichier passé en icon=, l'image restait vide.
+                    download = gr.Button("", scale=0, min_width=56,
+                                         elem_id=f"{TAB_ID}_download",
+                                         elem_classes=["forge360v22-download"])
                 frame_info = gr.Markdown("", elem_id=f"{TAB_ID}_frame_info")
 
                 # Éléments techniques masqués : la frame calculée et le bouton
@@ -299,6 +305,11 @@ def on_ui_tabs():
         # (Forge bascule sur l'onglet et place l'image comme image source ; Qwen Edit prend le relais).
         computed = send.click(fn=validate_frame, inputs=capture_inputs, outputs=[frame, frame_info])
         chain_js(computed, f"() => {{ gradioApp().querySelector('#{TAB_ID}_send_proxy').click(); }}")
+
+        # Cleaner : calcule la frame, puis le JS la dépose dans l'onglet Cleaner (extension forge2_cleaner)
+        cleaner_computed = to_cleaner.click(fn=validate_frame, inputs=capture_inputs,
+                                            outputs=[frame, frame_info])
+        chain_js(cleaner_computed, f"(img) => window.{TAB_ID}SendToCleaner(img)", inputs=[frame])
 
         # Téléchargement : enregistre la frame en PNG dans le dossier Téléchargements
         download.click(fn=save_frame, inputs=capture_inputs, outputs=[frame_info])

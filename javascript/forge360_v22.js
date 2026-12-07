@@ -372,6 +372,53 @@ void main() {
         layout();
     }
 
-    if (typeof onUiLoaded === "function") onUiLoaded(setup);
-    else document.addEventListener("DOMContentLoaded", () => setTimeout(setup, 1000));
+    // ------------------------------------------------------------------ Envoi vers Cleaner
+
+    // Extension forge2_cleaner : onglet #tab_cleaner_tab, image d'entrée dans #Cleaner_image
+    function cleanerTabButton() {
+        if (!q("#tab_cleaner_tab")) return null;
+        const buttons = gradioApp().querySelectorAll("#tabs > .tab-nav > button, #tabs > div > button");
+        return [...buttons].find((b) => b.textContent.trim() === "Cleaner") || null;
+    }
+
+    function hideCleanerButtonIfMissing() {
+        const btn = q(`#${ID}_send_cleaner`);
+        if (btn && !cleanerTabButton()) btn.style.display = "none";
+    }
+
+    // Appelée après le calcul de la frame (Python) avec la valeur de l'image masquée
+    window[`${ID}SendToCleaner`] = async function (img) {
+        let url = img && typeof img === "object" ? img.url : null;
+        if (!url) {
+            const el = q(`#${ID}_frame img`);
+            url = el ? el.src : null;
+        }
+        const tab = cleanerTabButton();
+        const input = q("#Cleaner_image .forge-file-upload");
+        if (!url) return [];
+        if (!tab || !input) {
+            alert("Extension Cleaner introuvable : installez forge2_cleaner.");
+            return [];
+        }
+        try {
+            const blob = await (await fetch(url)).blob();
+            tab.click();
+            const dt = new DataTransfer();
+            dt.items.add(new File([blob], "forge360_frame.png", { type: blob.type || "image/png" }));
+            input.value = "";
+            input.files = dt.files;
+            input.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
+        } catch (err) {
+            console.error("[Forge 360 v2.2] Envoi vers Cleaner impossible :", err);
+        }
+        return [];
+    };
+
+    function start() {
+        setup();
+        hideCleanerButtonIfMissing();
+    }
+
+    if (typeof onUiLoaded === "function") onUiLoaded(start);
+    else document.addEventListener("DOMContentLoaded", () => setTimeout(start, 1000));
 })();

@@ -16,3 +16,5 @@ Copier ou cloner ce dossier dans `extensions/` de Forge Neo, puis redémarrer l'
 - [x] Section 6 : résolution native automatique et alerte de pixellisation
 - [x] Section 7 (v2) : photos fisheye / grand-angle et curseur « Correction fisheye »
 - [x] Section 8 (v2) : boutons « Send to img2img » et téléchargement (dossier Téléchargements), sans affichage de la frame
+- [x] v2.2 : icône du bouton téléchargement réparée (dessinée en CSS)
+- [x] v2.2 : bouton « 🧹 Cleaner » qui envoie la frame dans l'onglet de l'extension Cleaner (forge2_cleaner) ; masqué si elle n'est pas installée
